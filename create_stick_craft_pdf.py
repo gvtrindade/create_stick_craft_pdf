@@ -4,7 +4,7 @@ Image to PDF Craft Template Generator
 Creates an A4 PDF with two images rotated, mirrored, and positioned for folding onto sticks
 """
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import mm
@@ -13,18 +13,15 @@ import os
 
 def prepare_image(img_path):
     """
-    Opens an image and ensures it is in RGBA mode if PNG (to preserve transparency),
-    or RGB for other formats.
+    Opens an image, converts to appropriate mode, and auto-crops whitespace.
     """
     img = Image.open(img_path)
     ext = os.path.splitext(img_path)[1].lower()
 
     if ext == ".png":
-        # Ensure RGBA so transparency is preserved
         if img.mode != "RGBA":
             img = img.convert("RGBA")
     else:
-        # Flatten transparency for non-PNG formats (JPEG doesn't support alpha)
         if img.mode in ("RGBA", "LA", "P"):
             background = Image.new("RGB", img.size, (255, 255, 255))
             if img.mode == "P":
@@ -33,6 +30,32 @@ def prepare_image(img_path):
             img = background
         else:
             img = img.convert("RGB")
+    
+    # Auto-crop whitespace or transparent borders
+    img = auto_crop(img)
+    
+    return img
+
+def auto_crop(img, padding=5):
+    """Auto-crop with optional padding."""
+    if img.mode == "RGBA":
+        bbox = img.getbbox()
+    else:
+        bg = Image.new(img.mode, img.size, (255, 255, 255))
+        diff = ImageChops.difference(img, bg)
+        bbox = diff.getbbox()
+    
+    if bbox:
+        # Expand bbox by padding (with bounds checking)
+        x0, y0, x1, y1 = bbox
+        width, height = img.size
+        bbox = (
+            max(0, x0 - padding),
+            max(0, y0 - padding),
+            min(width, x1 + padding),
+            min(height, y1 + padding)
+        )
+        return img.crop(bbox)
     return img
 
 def process_image(img, scale, dpi_scale=1.0):
