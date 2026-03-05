@@ -35,15 +35,18 @@ def prepare_image(img_path):
             img = img.convert("RGB")
     return img
 
-def process_image(img, scale):
+def process_image(img, scale, dpi_scale=1.0):
     """
-    Rotate 90 degrees, resize, and return both normal and mirrored versions.
+    Rotate 90 degrees, optionally upscale for higher DPI, and return
+    both normal and mirrored versions. `scale` still controls display
+    size in PDF points; `dpi_scale` controls embedded pixel resolution.
     """
     img_rotated = img.rotate(90, expand=True)
 
     iw, ih = img_rotated.size
-    new_size = (int(iw * scale), int(ih * scale))
-    img_resized = img_rotated.resize(new_size, Image.Resampling.LANCZOS)
+    # Use dpi_scale to embed at higher resolution than the display scale
+    pixel_size = (int(iw * scale * dpi_scale), int(ih * scale * dpi_scale))
+    img_resized = img_rotated.resize(pixel_size, Image.Resampling.LANCZOS)
     img_mirrored = img_resized.transpose(Image.FLIP_LEFT_RIGHT)
 
     return img_resized, img_mirrored
@@ -113,7 +116,7 @@ def create_craft_pdf(image1_path, image2_path, output_pdf="craft_template.pdf"):
         new_height = img_height * scale
 
         # Process (rotate + resize + mirror)
-        img_resized, img_mirrored = process_image(img, scale)
+        img_resized, img_mirrored = process_image(img, scale, 3.0)
 
         # Determine positions per quarter
         # Position images close to center lines (right edge for left quarters, left edge for right quarters)
