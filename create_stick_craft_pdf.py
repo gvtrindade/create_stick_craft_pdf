@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""
+Image to PDF Craft Template Generator
+Creates an A4 PDF with two images rotated, mirrored, and positioned for folding onto sticks
+"""
+
+from PIL import Image, ImageDraw
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+from reportlab.lib.units import mm
+import sys
+import os
+
+def prepare_image(img_path):
+    """
+    Opens an image and ensures it is in RGBA mode if PNG (to preserve transparency),
+    or RGB for other formats.
+    """
+    img = Image.open(img_path)
+    ext = os.path.splitext(img_path)[1].lower()
+
+    if ext == ".png":
+        # Ensure RGBA so transparency is preserved
+        if img.mode != "RGBA":
+            img = img.convert("RGBA")
+    else:
+        # Flatten transparency for non-PNG formats (JPEG doesn't support alpha)
+        if img.mode in ("RGBA", "LA", "P"):
+            background = Image.new("RGB", img.size, (255, 255, 255))
+            if img.mode == "P":
+                img = img.convert("RGBA")
+            background.paste(img, mask=img.split()[-1] if img.mode == "RGBA" else None)
+            img = background
+        else:
+            img = img.convert("RGB")
+    return img
+
+def process_image(img, scale):
+    """
+    Rotate 90 degrees, resize, and return both normal and mirrored versions.
+    """
+    img_rotated = img.rotate(90, expand=True)
+
+    iw, ih = img_rotated.size
+    new_size = (int(iw * scale), int(ih * scale))
+    img_resized = img_rotated.resize(new_size, Image.Resampling.LANCZOS)
+    img_mirrored = img_resized.transpose(Image.FLIP_LEFT_RIGHT)
+
+    return img_resized, img_mirrored
+
+def draw_image_on_canvas(c, img, tmp_path, x, y, width, height):
+    """
+    Saves image to a temp file and draws it on the canvas.
+    Uses mask='auto' for PNG files so transparency is respected.
+    """
+    is_png = tmp_path.lower().endswith(".png")
+    img.save(tmp_path)
+    if is_png:
+        c.drawImage(tmp_path, x, y, width=width, height=height, mask="auto")
+    else:
+        c.drawImage(tmp_path, x, y, width=width, height=height)
+    os.remove(tmp_path)
+
+def create_craft_pdf(image1_path, image2_path, output_pdf="craft_template.pdf"):
+    """
+    Creates a PDF with two images prepared for stick craft project.
+
+    Args:
+        image1_path: Path to first image
+        image2_path: Path to second image
+        output_pdf: Output PDF filename
+    """
+
+    page_width, page_height = A4  # 595.27 x 841.89 points
+
+    quarter_width = page_width / 2
+    quarter_height = page_height / 2
+
+    c = canvas.Canvas(output_pdf, pagesize=A4)
+
+    # Draw dotted center lines
+    c.setDash(3, 3)
+    c.setStrokeColorRGB(0.5, 0.5, 0.5)
+    c.setLineWidth(0.5)
+    c.line(0, page_height / 2, page_width, page_height / 2)   # horizontal
+    c.line(page_width / 2, 0, page_width / 2, page_height)    # vertical
+
+    images = [image1_path, image2_path]
+
+    for idx, img_path in enumerate(images):
+        if not os.path.exists(img_path):
+            print(f"Warning: Image {img_path} not found, skipping...")
+            continue
+
+        ext = os.path.splitext(img_path)[1].lower()
+        is_png = ext == ".png"
+
+        img = prepare_image(img_path)
+
+        # Rotate first to get correct post-rotation dimensions
+        img_rotated = img.rotate(90, expand=True)
+        img_width, img_height = img_rotated.size
+
+        # Scale to fit within quarter with margin
+        margin = 10 * mm
+        max_width = quarter_width - (2 * margin)
+        max_height = quarter_height - (2 * margin)
+
+        scale = min(max_width / img_width, max_height / img_height)
+        new_width = img_width * scale
+        new_height = img_height * scale
+
+        # Process (rotate + resize + mirror)
+        img_resized, img_mirrored = process_image(img, scale)
+
+        # Determine positions per quarter
+        if idx == 0:
+            # Top-left: normal | Top-right: mirrored
+            x_normal = (quarter_width - new_width) / 2
+            y_normal = page_height / 2 + (quarter_height - new_height) / 2
+            x_mirror = page_width / 2 + (quarter_width - new_width) / 2
+            y_mirror = page_height / 2 + (quarter_height - new_height) / 2
+        else:
+            # Bottom-left: normal | Bottom-right: mirrored
+            x_normal = (quarter_width - new_width) / 2
+            y_normal = (quarter_height - new_height) / 2
+            x_mirror = page_width / 2 + (quarter_width - new_width) / 2
+            y_mirror = (quarter_height - new_height) / 2
+
+        # Use PNG temp files to preserve transparency when applicable
+        tmp_ext = ".png" if is_png else ".jpg"
+        draw_image_on_canvas(c, img_resized, f"temp_normal_{idx}{tmp_ext}", x_normal, y_normal, new_width, new_height)
+        draw_image_on_canvas(c, img_mirrored, f"temp_mirror_{idx}{tmp_ext}", x_mirror, y_mirror, new_width, new_height)
+
+    # Footer instructions
+    c.setDash()  # Reset dash
+    c.setFont("Helvetica", 8)
+    c.setFillColorRGB(0.3, 0.3, 0.3)
+    c.drawString(10 * mm, 5 * mm,
+                 "Instructions: 1) Print on A4 paper  2) Cut along dotted lines  3) Fold and glue to wooden stick")
+
+    c.save()
+    print(f"PDF created successfully: {output_pdf}")
+
+def main():
+    if len(sys.argv) < 3:
+        print("Usage: python create_stick_craft_pdf.py <image1_path> <image2_path> [output_pdf]")
+        print()
+        print("Example: python create_stick_craft_pdf.py photo1.jpg photo2.png my_craft.pdf")
+        sys.exit(1)
+
+    image1 = sys.argv[1]
+    image2 = sys.argv[2]
+    output = sys.argv[3] if len(sys.argv) > 3 else "craft_template.pdf"
+
+    create_craft_pdf(image1, image2, output)
+
+if __name__ == "__main__":
+    main()
