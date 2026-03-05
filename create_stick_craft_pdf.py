@@ -101,10 +101,12 @@ def create_craft_pdf(image1_path, image2_path, output_pdf="craft_template.pdf"):
         img_rotated = img.rotate(90, expand=True)
         img_width, img_height = img_rotated.size
 
-        # Scale to fit within quarter with margin
-        margin = 10 * mm
-        max_width = quarter_width - (2 * margin)
-        max_height = quarter_height - (2 * margin)
+        # Scale to fit within quarter with minimal margin
+        # Use smaller horizontal margin to bring images closer to center line
+        margin_horizontal = 1 * mm  # Minimal margin near center lines
+        margin_vertical = 5 * mm    # Small margin top/bottom
+        max_width = quarter_width - margin_horizontal
+        max_height = quarter_height - (2 * margin_vertical)
 
         scale = min(max_width / img_width, max_height / img_height)
         new_width = img_width * scale
@@ -114,17 +116,20 @@ def create_craft_pdf(image1_path, image2_path, output_pdf="craft_template.pdf"):
         img_resized, img_mirrored = process_image(img, scale)
 
         # Determine positions per quarter
+        # Position images close to center lines (right edge for left quarters, left edge for right quarters)
         if idx == 0:
-            # Top-left: normal | Top-right: mirrored
-            x_normal = (quarter_width - new_width) / 2
+            # Top-left: normal (pushed right toward center line)
+            x_normal = quarter_width - new_width - margin_horizontal
             y_normal = page_height / 2 + (quarter_height - new_height) / 2
-            x_mirror = page_width / 2 + (quarter_width - new_width) / 2
+            # Top-right: mirrored (pushed left toward center line)
+            x_mirror = page_width / 2 + margin_horizontal
             y_mirror = page_height / 2 + (quarter_height - new_height) / 2
         else:
-            # Bottom-left: normal | Bottom-right: mirrored
-            x_normal = (quarter_width - new_width) / 2
+            # Bottom-left: normal (pushed right toward center line)
+            x_normal = quarter_width - new_width - margin_horizontal
             y_normal = (quarter_height - new_height) / 2
-            x_mirror = page_width / 2 + (quarter_width - new_width) / 2
+            # Bottom-right: mirrored (pushed left toward center line)
+            x_mirror = page_width / 2 + margin_horizontal
             y_mirror = (quarter_height - new_height) / 2
 
         # Use PNG temp files to preserve transparency when applicable
@@ -136,8 +141,6 @@ def create_craft_pdf(image1_path, image2_path, output_pdf="craft_template.pdf"):
     c.setDash()  # Reset dash
     c.setFont("Helvetica", 8)
     c.setFillColorRGB(0.3, 0.3, 0.3)
-    c.drawString(10 * mm, 5 * mm,
-                 "Instructions: 1) Print on A4 paper  2) Cut along dotted lines  3) Fold and glue to wooden stick")
 
     c.save()
     print(f"PDF created successfully: {output_pdf}")
